@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+python-multipart
+pdfplumber
+pytesseract
+pdf2image
+pillow
+torch
+transformers
+sentence-transformers
+opencv-python

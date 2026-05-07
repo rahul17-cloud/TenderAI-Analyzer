@@ -1,0 +1,87 @@
+# ==========================================
+# Ignore Everything First
+# ==========================================
+
+*
+
+# ==========================================
+# Allow Required Folders
+# ==========================================
+
+!frontend/
+!backend/
+!data/
+
+# Keep folder structure
+!frontend/**
+!backend/**
+!data/**
+
+# ==========================================
+# Allow Required Files
+# ==========================================
+
+!requirements.txt
+!.gitignore
+!README.md
+
+# ==========================================
+# Ignore Frontend Unnecessary Files
+# ==========================================
+
+frontend/node_modules/
+frontend/build/
+
+# ==========================================
+# Ignore Backend Unnecessary Files
+# ==========================================
+
+backend/venv/
+backend/__pycache__/
+backend/temp/
+backend/uploads/
+backend/output/
+
+# Python Cache
+**/__pycache__/
+*.pyc
+*.pyo
+
+# ==========================================
+# Ignore Models / Cache
+# ==========================================
+
+.cache/
+huggingface/
+transformers_cache/
+
+# ==========================================
+# Ignore Environment Files
+# ==========================================
+
+.env
+.env.local
+
+# ==========================================
+# Ignore OS & Editor Files
+# ==========================================
+
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# ==========================================
+# Ignore Logs
+# ==========================================
+
+*.log
+
+# ==========================================
+# Ignore Generated Images/PDFs
+# ==========================================
+
+*.png
+*.jpg
+*.jpeg
+*.pdf
