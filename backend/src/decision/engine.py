@@ -1,7 +1,6 @@
 def final_decision(results):
     """
-    Final eligibility decision based on
-    all criteria matching results.
+    Final eligibility decision based on percentage of passed criteria.
 
     Returns:
         str: "ELIGIBLE", "NOT ELIGIBLE", or "REVIEW"
@@ -10,22 +9,15 @@ def final_decision(results):
     if not results:
         return "REVIEW"
 
-    has_fail = False
-    has_low_confidence = False
+    total_criteria = len(results)
+    passed_criteria = sum(1 for result in results if result["status"] == "PASS")
+    pass_percentage = (passed_criteria / total_criteria) * 100
 
-    for result in results:
+    print(f"Decision calculation: {passed_criteria}/{total_criteria} criteria passed ({pass_percentage:.1f}%)")
 
-        if result["status"] == "FAIL":
-
-            has_fail = True
-
-            if result["confidence"] < 0.50:
-                has_low_confidence = True
-
-    if has_fail and not has_low_confidence:
+    if pass_percentage < 30:
         return "NOT ELIGIBLE"
-
-    if has_fail and has_low_confidence:
+    elif pass_percentage >= 70:
+        return "ELIGIBLE"
+    else:
         return "REVIEW"
-
-    return "ELIGIBLE"

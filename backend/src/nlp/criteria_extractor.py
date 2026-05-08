@@ -22,6 +22,10 @@ def extract_criteria(tender_text):
 
         line_lower = line.lower()
 
+        # Skip header lines
+        if any(header in line_lower for header in ['tender requirement', 'requirements:', 'tender:']):
+            continue
+
         # Extract requirement lines
         if any(keyword in line_lower for keyword in [
             'must', 'shall', 'required', 'requirement',

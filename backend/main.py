@@ -2,10 +2,10 @@ import sys
 import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from fastapi import FastAPI, UploadFile, File
+from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-import shutil
+import tempfile
 
 # ---------------------------------------------------
 # PDF Parsing
@@ -31,14 +31,11 @@ from src.matching.matcher import match
 
 from src.decision.engine import final_decision
 
-# ---------------------------------------------------
-# LayoutLM Integration
-# ---------------------------------------------------
-
-from src.utils.pdf_to_image import pdf_to_images
-
-from src.nlp.layoutlm_extractor import (
-    extract_layoutlm_entities
+from src.storage.database import (
+    create_analysis,
+    get_analysis_files,
+    init_db,
+    update_analysis_result,
 )
 
 # ---------------------------------------------------
@@ -46,6 +43,17 @@ from src.nlp.layoutlm_extractor import (
 # ---------------------------------------------------
 
 app = FastAPI()
+
+
+def _write_temp_pdf(filename, content):
+    _, extension = os.path.splitext(filename)
+    suffix = extension if extension else ".pdf"
+    temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+    try:
+        temp_file.write(content)
+        return temp_file.name
+    finally:
+        temp_file.close()
 
 # ---------------------------------------------------
 # Enable CORS
@@ -70,6 +78,11 @@ def home():
         "message": "TenderAI Backend Running Successfully"
     }
 
+
+@app.on_event("startup")
+def startup():
+    init_db()
+
 # ---------------------------------------------------
 # Evaluation Route
 # ---------------------------------------------------
@@ -81,135 +94,114 @@ async def evaluate(
 ):
 
     print(f"--- Starting Evaluation for {tender.filename} and {bidder.filename} ---")
+    tender_bytes = await tender.read()
+    bidder_bytes = await bidder.read()
 
-    # ---------------------------------------------------
-    # Create Temp Directory
-    # ---------------------------------------------------
+    analysis_id = create_analysis(
+        tender.filename,
+        tender_bytes,
+        bidder.filename,
+        bidder_bytes,
+    )
+    print(f"Stored analysis {analysis_id} in SQLite database.")
 
-    os.makedirs("temp", exist_ok=True)
-
-    # ---------------------------------------------------
-    # File Paths
-    # ---------------------------------------------------
-
-    tender_path = f"temp/{tender.filename}"
-
-    bidder_path = f"temp/{bidder.filename}"
-
-    # ---------------------------------------------------
-    # Save Tender File
-    # ---------------------------------------------------
-
-    with open(tender_path, "wb") as buffer:
-
-        shutil.copyfileobj(tender.file, buffer)
-    
-    print("Saved tender file.")
-
-    # ---------------------------------------------------
-    # Save Bidder File
-    # ---------------------------------------------------
-
-    with open(bidder_path, "wb") as buffer:
-
-        shutil.copyfileobj(bidder.file, buffer)
-    
-    print("Saved bidder file.")
+    stored_files = get_analysis_files(analysis_id)
+    tender_path = _write_temp_pdf(
+        stored_files["tender_filename"],
+        stored_files["tender_pdf"],
+    )
+    bidder_path = _write_temp_pdf(
+        stored_files["bidder_filename"],
+        stored_files["bidder_pdf"],
+    )
 
     # ---------------------------------------------------
     # Extract Tender Text
     # ---------------------------------------------------
-
-    tender_text = extract_text_from_pdf(
-        tender_path
-    )
-    print(f"Extracted tender text. Length: {len(tender_text)}")
-
-    # ---------------------------------------------------
-    # Extract Bidder Text
-    # ---------------------------------------------------
-
-    bidder_text = extract_text_from_pdf(
-        bidder_path
-    )
-    print(f"Extracted bidder text. Length: {len(bidder_text)}")
-
-    # ---------------------------------------------------
-    # Extract Tender Criteria
-    # ---------------------------------------------------
-
-    criteria = extract_criteria(
-        tender_text
-    )
-    print(f"Extracted {len(criteria)} criteria.")
-
-    # ---------------------------------------------------
-    # Convert Bidder PDF → Images & LayoutLM Extraction
-    # ---------------------------------------------------
-
-    layoutlm_results = []
-    
     try:
-        print("Starting PDF to image conversion...")
-        image_paths = pdf_to_images(
-            bidder_path,
-            max_pages=2 # Very strict limit for stability
+        tender_text = extract_text_from_pdf(
+            tender_path
         )
-        print(f"Converted to {len(image_paths)} images.")
+        print(f"Extracted tender text. Length: {len(tender_text)}")
 
-        for i, image_path in enumerate(image_paths):
-            print(f"Extracting LayoutLM entities for image {i+1}...")
-            extracted_entities = extract_layoutlm_entities(
-                image_path
+        # ---------------------------------------------------
+        # Extract Bidder Text
+        # ---------------------------------------------------
+
+        bidder_text = extract_text_from_pdf(
+            bidder_path
+        )
+        print(f"Extracted bidder text. Length: {len(bidder_text)}")
+
+        # ---------------------------------------------------
+        # Extract Tender Criteria
+        # ---------------------------------------------------
+
+        criteria = extract_criteria(
+            tender_text
+        )
+        print(f"Extracted {len(criteria)} criteria.")
+
+        # ---------------------------------------------------
+        # Convert Bidder PDF → Images & LayoutLM Extraction
+        # ---------------------------------------------------
+        # Disabled for speed optimization - not used in frontend
+        layoutlm_results = []
+
+        # ---------------------------------------------------
+        # Semantic Matching
+        # ---------------------------------------------------
+
+        print("Starting semantic matching...")
+        
+        if not criteria:
+            print("Warning: No criteria to match.")
+            results = []
+        else:
+            results = match(
+                criteria,
+                bidder_text
             )
-            layoutlm_results.extend(
-                extracted_entities
-            )
-        print("LayoutLM extraction complete.")
-    except Exception as e:
-        print(f"LayoutLM extraction skipped: {str(e)}")
+        print(f"Matching complete. Found {len(results)} matches.")
 
-    # ---------------------------------------------------
-    # Semantic Matching
-    # ---------------------------------------------------
+        # ---------------------------------------------------
+        # Final Decision
+        # ---------------------------------------------------
 
-    print("Starting semantic matching...")
-    
-    if not criteria:
-        print("Warning: No criteria to match.")
-        results = []
-    else:
-        results = match(
+        print("Determining final decision...")
+        decision = final_decision(
+            results
+        )
+        print(f"Final Decision: {decision}")
+
+        update_analysis_result(
+            analysis_id,
+            decision,
             criteria,
-            bidder_text
+            results,
+            tender_text,
+            bidder_text,
         )
-    print(f"Matching complete. Found {len(results)} matches.")
 
-    # ---------------------------------------------------
-    # Final Decision
-    # ---------------------------------------------------
+        # ---------------------------------------------------
+        # API Response
+        # ---------------------------------------------------
 
-    print("Determining final decision...")
-    decision = final_decision(
-        results
-    )
-    print(f"Final Decision: {decision}")
-
-    # ---------------------------------------------------
-    # API Response
-    # ---------------------------------------------------
-
-    return {
-
-        "decision": decision,
-
-        "criteria": criteria,
-
-        "results": results,
-
-        "layoutlm_results": layoutlm_results,
-
-        "tender_text": tender_text,
-
-        "bidder_text": bidder_text
-    }
+        return {
+            "analysis_id": analysis_id,
+            "decision": decision,
+            "criteria": criteria,
+            "results": results,
+            "layoutlm_results": layoutlm_results,
+            "tender_text": tender_text,
+            "bidder_text": bidder_text
+        }
+    except Exception as e:
+        print(f"Error during evaluation: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=400, detail=f"Error processing documents: {str(e)}")
+    finally:
+        for path in (tender_path, bidder_path):
+            if os.path.exists(path):
+                os.remove(path)

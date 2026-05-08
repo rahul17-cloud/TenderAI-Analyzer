@@ -1,10 +1,11 @@
-from src.nlp.semantic_matcher import criterion_match, _load_model
+from src.nlp.semantic_matcher import batch_match_criteria
 
 
 def match(criteria, bidder_text):
     """
     Match a list of criterion strings against
     the bidder text using semantic similarity.
+    Uses batch processing for maximum efficiency.
 
     Args:
         criteria (list): List of criterion strings
@@ -14,28 +15,13 @@ def match(criteria, bidder_text):
         list: List of match result dicts
     """
 
-    results = []
-    
     if not criteria:
         return []
 
-    # Pre-calculate bidder embedding once
-    print("Pre-calculating bidder embedding...")
-    model = _load_model()
-    bidder_embedding = model.encode(bidder_text, convert_to_tensor=True)
-    print("Bidder embedding complete.")
+    print("Starting semantic matching with batch processing...")
+    
+    results = batch_match_criteria(criteria, bidder_text)
 
-    for criterion_text in criteria:
-
-        result = criterion_match(
-            criterion_text,
-            bidder_text,
-            bidder_embedding=bidder_embedding
-        )
-
-        # Add evidence snippet
-        result["evidence"] = bidder_text[:300]
-
-        results.append(result)
+    print(f"Matching complete. Found {len(results)} matches.")
 
     return results
